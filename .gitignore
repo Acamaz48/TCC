@@ -1,0 +1,27 @@
+# Ambiente
+.venv/
+__pycache__/
+*.pyc
+
+# ---------------------------------------------------------------------------
+# DADOS PESSOAIS — nunca versionar.
+# A telemetria não contém imagens, mas contém a série temporal de abertura
+# ocular, piscadas, bocejos e postura de uma pessoa identificada pelo perfil.
+# É dado pessoal derivado de monitoramento biométrico: fica no computador de
+# quem coletou, não num repositório. O padrão cobre os arquivos arquivados
+# automaticamente quando o formato do CSV muda (telemetria_*_formato-antigo-*).
+telemetria_*.csv
+ground_truth.csv
+consentimento.flag
+perfis/
+
+# Painel gerado: embute a telemetria bruta como JSON dentro do HTML.
+# Regenerável a qualquer momento com:
+#   python src/avaliacao/dashboard.py telemetria_fadiga.csv
+docs/resultados/painel.html
+
+# ---------------------------------------------------------------------------
+# Bases públicas de sonolência (UTA-RLDD, NTHU-DDD, YawDD).
+# Os termos de uso proíbem redistribuição — ver docs/datasets.md.
+datasets/
+docs/datasets/*.csv

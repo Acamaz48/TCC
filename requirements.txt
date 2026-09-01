@@ -1,0 +1,66 @@
+# ---------------------------------------------------------------------------
+# TCC — Sistema de Visão Computacional para Monitoramento de Fadiga
+# Arthur Camaz Pinto — Engenharia de Computação, IBMEC
+#
+# Ambiente validado: Python 3.12.10 / Windows 11 / 31-08-2026
+#   python -m venv .venv
+#   .venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
+#   pip install -r requirements.txt
+#   python src/main.py
+#
+# ATENÇÃO — versões estão FIXADAS (==) de propósito. Trabalho acadêmico precisa
+# ser reprodutível pela banca: um `pip install` daqui a seis meses tem de gerar
+# exatamente o mesmo ambiente em que os resultados de latência e acurácia foram
+# medidos. Não troque por >= sem revalidar as incompatibilidades listadas no fim.
+# ---------------------------------------------------------------------------
+
+# Requer Python >= 3.9 e < 3.13 — limite imposto pelas wheels do MediaPipe 0.10.x.
+
+# --- núcleo: visão computacional e métricas ---------------------------------
+
+# Face Mesh (478 landmarks) usado por src/deteccao_face.py.
+# CRÍTICO: fixado na série 0.10.x. O MediaPipe 1.x REMOVEU a API legada
+# `mp.solutions.face_mesh` (só sobrou a Tasks API) — com 1.x o projeto quebra
+# no import. 0.10.21 é a última versão da série com `solutions` disponível.
+mediapipe==0.10.21
+
+# O MediaPipe já declara opencv-contrib-python como dependência. Listamos a
+# mesma distribuição aqui de propósito: instalar TAMBÉM `opencv-python` faz as
+# duas sobrescreverem o mesmo módulo `cv2` e a desinstalação de uma corrompe a
+# outra. Use somente a variante `contrib` — ela é superset da básica e já traz
+# cv2.solvePnP (src/postura.py) e cv2.imshow (visualização do main.py).
+opencv-contrib-python==4.11.0.86
+
+# CRÍTICO: manter em 1.x. As wheels do MediaPipe 0.10.x são compiladas contra
+# a ABI do NumPy 1.x; sob NumPy >= 2 o import aborta com
+# "A module that was compiled using NumPy 1.x cannot be run in NumPy 2.x".
+numpy==1.26.4
+
+# Usado só por src/avaliacao/validacao.py (matriz de confusão e F1-score).
+pandas==2.2.3
+
+# --- opcionais (ligar em config.json; sem eles o sistema roda igual) --------
+# MQTT: config.json -> "mqtt": {"habilitado": true}
+# API 2.x mudou o construtor (CallbackAPIVersion). src/alertas.py usa
+# `mqtt.Client()` sem argumento, que em 2.x ainda funciona emitindo apenas um
+# DeprecationWarning — por isso 2.1.0 é seguro aqui.
+paho-mqtt==2.1.0
+
+# MySQL: config.json -> "banco": {"habilitado": true}
+# Senha SEMPRE via variável de ambiente TCC_DB_SENHA (nunca no config.json).
+mysql-connector-python==9.0.0
+
+# --- análise offline dos resultados (src/avaliacao/relatorio.py) -----------
+# NÃO é importado por src/main.py: o matplotlib fica fora do loop de captura,
+# não pesa no orçamento de 50 ms/frame e não precisa ir para o Raspberry Pi.
+# Já vinha instalado como dependência transitiva do MediaPipe; declarado aqui
+# de forma explícita porque relatorio.py o importa diretamente e não deve
+# depender das dependências de terceiros continuarem as mesmas.
+matplotlib==3.11.1
+
+# --- fase M4–M6 (CNN de postura cervical, ver TODO em src/postura.py) -------
+# Descomente APENAS quando for treinar a CNN. Atenção ao conflito: o TF 2.17
+# exige numpy<2.1, o que é compatível com o 1.26.4 acima; versões mais novas do
+# TensorFlow pedem numpy>=2 e aí o MediaPipe 0.10.x quebra. Se precisar de TF
+# mais recente, treine a CNN num ambiente virtual SEPARADO e traga só o .tflite.
+# tensorflow==2.17.0

@@ -1,0 +1,114 @@
+{
+  "camera": {
+    "indice": 0,
+    "largura": 1280,
+    "altura": 720,
+    "fps": 30
+  },
+  "limiares": {
+    "ear_default": 0.22,
+    "ear_ema_alfa": 0.4,
+    "ear_histerese_fator": 1.08,
+    "microsono_segundos": 0.5,
+    "mar_bocejo": 0.60,
+    "bocejo_segundos": 1.0,
+    "perclos_alerta_pct": 15.0,
+    "perclos_janela_segundos": 60,
+    "perclos_p80_abertura": 0.20,
+    "piscadas_min_alerta": 25,
+    "inclinacao_frontal_graus": 20.0,
+    "inclinacao_lateral_graus": 15.0,
+    "postura_segundos_alerta": 10,
+    "latencia_max_ms": 50.0
+  },
+  "calibracao": {
+    "ear_segundos": 10,
+    "ear_amostras_minimas": 30,
+    "fator_limiar": 0.75
+  },
+  "indice": {
+    "usar_desvio_piscada": true,
+    "pesos": {
+      "perclos": 0.35,
+      "microsono": 0.25,
+      "postura": 0.20,
+      "piscadas": 0.10,
+      "bocejos": 0.10,
+      "desvio_piscada": 0.10
+    },
+    "niveis": {
+      "moderado": 25.0,
+      "alto": 50.0,
+      "critico": 75.0
+    },
+    "bocejos_por_hora_max": 6.0,
+    "microsono_janela_segundos": 300.0,
+    "microsono_episodios_max": 3
+  },
+  "qualidade": {
+    "habilitado": true,
+    "minima": 0.5,
+    "pesos": {
+      "brilho": 0.25,
+      "estabilidade": 0.30,
+      "enquadramento": 0.25,
+      "continuidade": 0.20
+    },
+    "jitter_max_rel": 0.02,
+    "continuidade_frames": 30
+  },
+  "perfil": {
+    "habilitado": true,
+    "diretorio": "perfis",
+    "peso_historico": 0.7,
+    "validade_dias": 30
+  },
+  "dataset": {
+    "calibracao_segundos": 10.0,
+    "janela_predicao_segundos": 30.0,
+    "indice_corte_fadigado": 50.0,
+    "qualidade_minima_janela": 0.5
+  },
+  "mqtt": {
+    "habilitado": false,
+    "broker": "localhost",
+    "porta": 1883,
+    "topico": "fadiga/alertas"
+  },
+  "banco": {
+    "habilitado": false,
+    "host": "127.0.0.1",
+    "porta": 3306,
+    "usuario": "root",
+    "senha_env": "TCC_DB_SENHA",
+    "database": "fadiga"
+  },
+  "telemetria": {
+    "csv_fallback": "telemetria_fadiga.csv",
+    "intervalo_registro_segundos": 5
+  },
+  "hud": {
+    "habilitado": true,
+    "painel_lateral": true,
+    "semaforo": true,
+    "grafico_ear": true,
+    "barra_calibracao": true,
+    "banner_alerta": true,
+    "desenhar_enquadramento": true,
+    "desenhar_landmarks": false,
+    "legenda_detalhada": true,
+    "aviso_qualidade": true,
+    "banner_segundos": 4.0,
+    "grafico_segundos": 10.0,
+    "altura_grafico_px": 120,
+    "intervalo_brilho_frames": 15,
+    "brilho": {
+      "baixa_max": 80.0,
+      "adequada_max": 180.0
+    }
+  },
+  "lgpd": {
+    "exigir_consentimento": true,
+    "gravar_frames": false
+  }
+}
