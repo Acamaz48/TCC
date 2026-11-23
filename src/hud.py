@@ -95,6 +95,16 @@ ESCALA_SECAO = 0.42
 # Fronteira entre texto grande (valores) e texto pequeno (dicas) no painel.
 ESCALA_TEXTO_GRANDE = 0.5
 
+# Mini-legenda de teclas: canto direito, logo abaixo do rótulo do semáforo
+# (círculo em TOPO_RESERVADO + 44, raio 28, rótulo +22 px).
+ESCALA_TECLAS = 0.42
+PASSO_TECLAS = 19
+MARGEM_TECLAS = 10
+TOPO_TECLAS = TOPO_RESERVADO + 44 + 28 + 40
+
+# Cor das faixas que sobram quando a janela tem proporção diferente do vídeo.
+COR_FUNDO_JANELA = (24, 24, 24)
+
 # A partir de quantos bocejos na sessão o semáforo passa para amarelo.
 BOCEJOS_AMARELO = 2
 # Pontos mínimos para traçar uma linha no mini-gráfico de EAR.
@@ -297,6 +307,49 @@ def classificar_brilho(valor: float, faixas: dict) -> str:
     if valor <= float(faixas["adequada_max"]):
         return "ADEQUADA"
     return "ALTA"
+
+
+# ---------------------------------------------------------------------------
+# Ajuste do frame ao tamanho da janela
+# ---------------------------------------------------------------------------
+def ajustar_a_janela(frame: np.ndarray, largura: int, altura: int) -> np.ndarray:
+    """Encaixa o frame na área da janela, mantendo a proporção.
+
+    O backend Win32 do OpenCV estica a imagem para preencher a janela
+    redimensionável, deformando o rosto, e não suporta WINDOW_KEEPRATIO. Por
+    isso a imagem já é entregue no tamanho exato da janela: redimensionada pelo
+    maior fator que cabe, com faixas escuras nas sobras. Acontece depois do
+    processamento, então não entra na latência medida.
+
+    Returns:
+        O frame no tamanho da janela, ou o próprio frame se o tamanho for
+        inválido (janela minimizada) ou já coincidir.
+    """
+    alt, larg = frame.shape[:2]
+    if largura <= 0 or altura <= 0 or (largura, altura) == (larg, alt):
+        return frame
+    escala = min(largura / larg, altura / alt)
+    nova_larg = max(1, round(larg * escala))
+    nova_alt = max(1, round(alt * escala))
+    interpolacao = cv2.INTER_AREA if escala < 1 else cv2.INTER_LINEAR
+    redimensionado = cv2.resize(
+        frame, (nova_larg, nova_alt), interpolation=interpolacao
+    )
+    if (nova_larg, nova_alt) == (largura, altura):
+        return redimensionado
+    # copyMakeBorder cria as faixas direto; np.full com cor em tupla custava
+    # ~13 ms num frame Full HD, contra ~0,5 ms daqui.
+    esquerda = (largura - nova_larg) // 2
+    topo = (altura - nova_alt) // 2
+    return cv2.copyMakeBorder(
+        redimensionado,
+        topo,
+        altura - nova_alt - topo,
+        esquerda,
+        largura - nova_larg - esquerda,
+        cv2.BORDER_CONSTANT,
+        value=COR_FUNDO_JANELA,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -503,6 +556,10 @@ class HUD:
         # não sabe o que é EAR nem PERCLOS. Alternável em tempo real pela tecla 'l'.
         self.legenda_detalhada = bool(h.get("legenda_detalhada", True))
         self.aviso_qualidade = bool(h.get("aviso_qualidade", True))
+        # Mini-legenda das teclas com o estado atual de cada alternância. Fica
+        # visível mesmo com o HUD desligado pela tecla 'h' — é ela que mostra
+        # como religá-lo.
+        self.legenda_teclas = bool(h.get("legenda_teclas", True))
 
         self.banner_segundos = float(h.get("banner_segundos", 4.0))
         self.grafico_segundos = float(h.get("grafico_segundos", 10.0))
@@ -544,14 +601,18 @@ class HUD:
             progresso   float 0.0–1.0
             sessao_s    float — segundos desde o início da sessão
             ear_limiar  float | None — limiar calibrado, para o gráfico
+            privacidade          bool — rosto borrado agora (tecla 'p')
+            privacidade_travada  bool — sem consentimento: borrão não desliga
 
         Returns:
             O próprio `frame`, já com o HUD desenhado.
         """
+        alt, larg = frame.shape[:2]
         if not self.habilitado:
+            if self.legenda_teclas:
+                self._desenhar_legenda_teclas(frame, larg, estado)
             return frame
 
-        alt, larg = frame.shape[:2]
         m: MetricasFadigaDTO | None = estado.get("m")
         p: PosturaDTO = estado.get("p") or PosturaDTO.sem_rosto()
         landmarks = estado.get("landmarks")
@@ -569,6 +630,13 @@ class HUD:
         if self.semaforo:
             self._desenhar_semaforo(frame, larg, m, p, tem_rosto=landmarks is not None)
 
+        self._desenhar_sobreposicoes(frame, larg, alt, estado)
+        return frame
+
+    def _desenhar_sobreposicoes(
+        self, frame: np.ndarray, larg: int, alt: int, estado: dict
+    ) -> None:
+        """Elementos por cima de tudo: calibração, avisos, teclas e banner."""
         if self.barra_calibracao and estado.get("calibrando"):
             self._desenhar_barra_calibracao(
                 frame, larg, alt, float(estado.get("progresso", 0.0))
@@ -577,10 +645,60 @@ class HUD:
         if self.aviso_qualidade:
             self._desenhar_aviso_qualidade(frame, larg, alt, estado.get("qualidade"))
 
+        if self.legenda_teclas:
+            self._desenhar_legenda_teclas(frame, larg, estado)
+
         if self.banner_alerta:
             self._desenhar_banner(frame, larg)
 
-        return frame
+    def linhas_teclas(self, estado: dict) -> list[tuple[str, Cor]]:
+        """Texto da mini-legenda de teclas, com o estado atual de cada uma.
+
+        Separado do desenho para poder ser testado sem frame.
+
+        Returns:
+            Pares (texto, cor), um por tecla.
+        """
+        if estado.get("privacidade_travada"):
+            # Sem consentimento o borrão não desliga: a tecla não faz nada.
+            privacidade = ("p  privacidade: SEMPRE LIGADA", CINZA)
+        elif estado.get("privacidade"):
+            privacidade = ("p  privacidade: LIGADA", AMARELO)
+        else:
+            privacidade = ("p  privacidade: desligada", BRANCO)
+        return [
+            ("q  sair", BRANCO),
+            ("c  recalibrar", BRANCO),
+            privacidade,
+            (
+                f"h  HUD: {'ligado' if self.habilitado else 'DESLIGADO'}",
+                BRANCO if self.habilitado else AMARELO,
+            ),
+            (
+                f"l  legenda: {'detalhada' if self.legenda_detalhada else 'compacta'}",
+                BRANCO,
+            ),
+        ]
+
+    def _desenhar_legenda_teclas(
+        self, frame: np.ndarray, larg: int, estado: dict
+    ) -> None:
+        """Mini-legenda das teclas no canto direito, abaixo do semáforo."""
+        linhas = self.linhas_teclas(estado)
+        largura = max(
+            cv2.getTextSize(_ascii(txt), FONTE, ESCALA_TECLAS, 1)[0][0]
+            for txt, _ in linhas
+        )
+        x2 = larg - MARGEM_TECLAS
+        x1 = x2 - largura - 2 * MARGEM_TECLAS
+        y1 = TOPO_TECLAS
+        y2 = y1 + PASSO_TECLAS * (len(linhas) + 1) + MARGEM_TECLAS // 2
+        _retangulo_translucido(frame, (x1, y1), (x2, y2), PRETO, 0.55)
+        y = y1 + PASSO_TECLAS
+        _texto(frame, "TECLAS", (x1 + MARGEM_TECLAS, y), ESCALA_SECAO, CINZA)
+        for txt, cor in linhas:
+            y += PASSO_TECLAS
+            _texto(frame, txt, (x1 + MARGEM_TECLAS, y), ESCALA_TECLAS, cor)
 
     def _desenhar_aviso_qualidade(
         self, frame: np.ndarray, larg: int, alt: int, q: QualidadeDTO | None

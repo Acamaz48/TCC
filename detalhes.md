@@ -200,8 +200,21 @@ ausência de fadiga).
 micro-sono, os indicadores mais consolidados. Ajustá-los com a validação é um
 resultado esperado do TCC. Verificação: `uv run src/indice.py --autoteste` (7 casos).
 
-O **alarme sonoro** (`src/som.py`) toca na transição para ALTO e, enquanto durar o
-CRÍTICO, a cada 60 s (`alarme.cooldown_segundos`).
+**Alarme sonoro** (`src/som.py`). Na transição para ALTO toca um bip-bip único. Em
+CRÍTICO o alarme **escala com o tempo**, com um som diferente em cada degrau:
+
+| Degrau | Tempo em CRÍTICO | Som | Repete a cada |
+|---|---|---|---|
+| 1 | ao entrar | dois tons descendo | 30 s |
+| 2 | 20 s | três bipes agudos | 15 s |
+| 3 | 45 s | rajada rápida de bipes | 8 s |
+| 4 | 90 s | sirene de dois tons | 4 s |
+
+Sair do CRÍTICO por até 5 s não zera a contagem (índice oscilando em torno de 75
+não reinicia a escalada). Reentrar no CRÍTICO dentro de 60 s
+(`cooldown_segundos`) não repete o som de entrada, mas a escalada continua
+contando. O banner mostra o degrau ("ALARME 3/4 — Índice CRÍTICO há 47 s").
+Verificação: `uv run src/som.py` (23 casos numa linha do tempo simulada).
 
 ---
 
@@ -284,8 +297,14 @@ de exibição (limitada pela webcam, 30 fps). Por isso pode aparecer "147 fps".
 | `h` | Liga/desliga o HUD (para comparar latência na mesma sessão) |
 | `l` | Alterna legenda detalhada / painel compacto |
 
-Sem HUD (`hud.habilitado: false`) não há janela nem teclas; Ctrl+C encerra de forma
-limpa. As fontes do OpenCV não têm acentos, então o texto da tela é convertido para
+Uma **mini-legenda** no canto direito, abaixo do semáforo, lista as teclas com o
+estado atual de cada alternância ("p privacidade: LIGADA", "h HUD: ligado", "l
+legenda: detalhada") e muda na hora em que a tecla é pressionada. Sem
+consentimento, mostra "privacidade: SEMPRE LIGADA". Ela continua visível com o HUD
+desligado pela tecla `h`, para mostrar como religá-lo (`hud.legenda_teclas`).
+
+Com `hud.habilitado: false` no config não há janela nem teclas; Ctrl+C encerra de
+forma limpa. As fontes do OpenCV não têm acentos, então o texto da tela é convertido para
 ASCII ("ATENCAO", "Sessao"); logs e MQTT mantêm o português acentuado.
 
 ---
@@ -383,7 +402,7 @@ A legenda da tela lê os limiares do `config.json`: mudar `perclos_alerta_pct` p
 | `qualidade` | `minima` 0,5 · `pesos` · `jitter_max_rel` 0,02 · `continuidade_frames` 30 | §10.1 |
 | `perfil` | `diretorio` perfis · `peso_historico` 0,7 · `validade_dias` 30 | §10.3 |
 | `dataset` | `calibracao_segundos` 10 · `janela_predicao_segundos` 30 · `indice_corte_fadigado` 50 · `qualidade_minima_janela` 0,5 | §10.2 |
-| `alarme` | `nivel_minimo` ALTO · `cooldown_segundos` 60 · `repetir_em_critico` | §5.2 |
+| `alarme` | `nivel_minimo` ALTO · `cooldown_segundos` 60 · `repetir_em_critico` (liga a escalada) · `escalonamento_segundos` 0/20/45/90 · `repeticao_segundos` 30/15/8/4 · `tolerancia_saida_segundos` 5 | §5.2 |
 | `lgpd` | `exigir_consentimento` · `gravar_frames` false | §13 |
 | `camera`, `mqtt`, `banco`, `telemetria` | dispositivo e resolução; broker; MySQL (senha em `TCC_DB_SENHA`); CSV e intervalo de 5 s | — |
 
@@ -397,6 +416,8 @@ A legenda da tela lê os limiares do `config.json`: mudar `perclos_alerta_pct` p
 | `desenhar_enquadramento` · `desenhar_landmarks` | `true` · `false` | caixas · pontos (+0,04 ms) |
 | `legenda_detalhada` | `true` | legenda explicada vs. compacta (+1,1 ms) |
 | `aviso_qualidade` | `true` | aviso "sinal ruim" |
+| `legenda_teclas` | `true` | mini-legenda das teclas com o estado atual (§9) |
+| `janela_redimensionavel` | `true` | janela redimensionável/maximizável; o vídeo acompanha o tamanho mantendo a proporção (~4–5 ms em Full HD, fora da latência medida) |
 | `banner_segundos` · `grafico_segundos` · `altura_grafico_px` | 4 · 10 · 120 | tempos e tamanho |
 | `intervalo_brilho_frames` · `brilho.baixa_max` · `brilho.adequada_max` | 15 · 80 · 180 | §8 |
 

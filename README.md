@@ -71,7 +71,8 @@ cada elemento.
 ```
 
 Durante a calibração, uma barra de progresso ocupa o centro da tela e o painel
-mostra "Calibrando o EAR...". A tecla `l` troca o painel pela versão compacta (só
+mostra "Calibrando o EAR...". A janela pode ser redimensionada ou maximizada: o
+vídeo acompanha o tamanho, mantendo a proporção. A tecla `l` troca o painel pela versão compacta (só
 os números).
 
 ## Estrutura
@@ -199,6 +200,10 @@ uv run src/avaliacao/dashboard.py telemetria_fadiga.csv
 ```
 
 ## Teclas (janela de vídeo)
+
+As teclas aparecem numa mini-legenda no canto direito da tela, com o estado atual
+de cada uma (ex.: "p privacidade: LIGADA"), que muda na hora em que a tecla é
+pressionada.
 
 - `q` — sair (em seguida aparece a janela do relatório)
 - `c` — recalibrar EAR e postura neutra do usuário atual

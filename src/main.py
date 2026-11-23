@@ -40,7 +40,7 @@ from armazenamento import Telemetria
 from avaliacao.dashboard import PAINEL_PADRAO, contar_amostras, gerar_painel
 from deteccao_face import DetectorFacial
 from dto import PerfilDTO, PosturaDTO
-from hud import HUD, classificar_brilho, medir_brilho
+from hud import HUD, ajustar_a_janela, classificar_brilho, medir_brilho
 from indice import calcular as calcular_indice
 from janelas import (
     ha_interface,
@@ -68,6 +68,7 @@ log = logging.getLogger("main")
 
 RAIZ = Path(__file__).resolve().parent.parent
 FLAG_CONSENTIMENTO = RAIZ / "consentimento.flag"
+JANELA = "Monitor de Fadiga - TCC"
 
 
 def carregar_config() -> dict:
@@ -300,10 +301,18 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0914, PLR0915 — loop de captura;
     brilho_valor: float | None = None
     brilho_classe: str | None = None
 
+    redimensionar = bool(cfg_hud.get("janela_redimensionavel", True))
     if mostrar_janela:
+        # WINDOW_NORMAL deixa a janela ser redimensionada e maximizada; o frame
+        # é encaixado no tamanho atual a cada quadro (hud.ajustar_a_janela).
+        cv2.namedWindow(
+            JANELA, cv2.WINDOW_NORMAL if redimensionar else cv2.WINDOW_AUTOSIZE
+        )
+        if redimensionar:
+            cv2.resizeWindow(JANELA, int(cam_cfg["largura"]), int(cam_cfg["altura"]))
         log.info(
-            "Sistema iniciado. 'q' sai, 'c' recalibra, 'h' alterna o HUD, "
-            "'l' alterna a legenda detalhada."
+            "Sistema iniciado. 'q' sai, 'c' recalibra, 'p' privacidade, "
+            "'h' alterna o HUD, 'l' alterna a legenda detalhada."
         )
     else:
         log.info("Sistema iniciado em modo headless. Ctrl+C para sair.")
@@ -365,11 +374,18 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0914, PLR0915 — loop de captura;
 
             idc = calcular_indice(m, p, lim, cfg_idc, desvio_piscada)
 
-            # ------- alarme sonoro: o "amarelo chegando no vermelho" -------
+            # ------- alarme sonoro: ALTO avisa; CRÍTICO escala com o tempo -------
             if alarme.atualizar(idc.nivel):
-                hud.acionar_banner(
-                    f"ALARME — Índice de Fadiga em nível {idc.nivel}: faça uma pausa"
-                )
+                if alarme.degrau:
+                    hud.acionar_banner(
+                        f"ALARME {alarme.degrau}/4 — Índice CRÍTICO há "
+                        f"{alarme.segundos_em_critico():.0f} s: faça uma pausa"
+                    )
+                else:
+                    hud.acionar_banner(
+                        f"ALARME — Índice de Fadiga em nível {idc.nivel}: "
+                        "faça uma pausa"
+                    )
 
             if m is not None:
                 # ------- regras de alerta (objetivo específico 3) -------
@@ -444,10 +460,15 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0914, PLR0915 — loop de captura;
                     "indice": idc,
                     "usuario": usuario,
                     "desvio_piscada_pct": desvio_piscada,
+                    "privacidade": borrar_ativo,
+                    "privacidade_travada": not exibir_rosto,
                 },
             )
 
-            cv2.imshow("Monitor de Fadiga - TCC", frame)
+            if redimensionar:
+                _, _, larg_janela, alt_janela = cv2.getWindowImageRect(JANELA)
+                frame = ajustar_a_janela(frame, larg_janela, alt_janela)
+            cv2.imshow(JANELA, frame)
             tecla = cv2.waitKey(1) & 0xFF
             if tecla == ord("q"):
                 break

@@ -98,6 +98,8 @@
     "desenhar_landmarks": false,
     "legenda_detalhada": true,
     "aviso_qualidade": true,
+    "legenda_teclas": true,
+    "janela_redimensionavel": true,
     "banner_segundos": 4.0,
     "grafico_segundos": 10.0,
     "altura_grafico_px": 120,
@@ -115,6 +117,9 @@
     "habilitado": true,
     "nivel_minimo": "ALTO",
     "cooldown_segundos": 60,
-    "repetir_em_critico": true
+    "repetir_em_critico": true,
+    "escalonamento_segundos": [0, 20, 45, 90],
+    "repeticao_segundos": [30, 15, 8, 4],
+    "tolerancia_saida_segundos": 5
   }
 }
