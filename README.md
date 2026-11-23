@@ -196,8 +196,21 @@ uv run src/avaliacao/avaliar_dataset.py docs/datasets/ --formato uta
 Para gerar o painel de qualquer CSV de telemetria fora de uma sessão:
 
 ```bash
-uv run src/avaliacao/dashboard.py telemetria_fadiga.csv
+uv run src/avaliacao/dashboard.py telemetria_fadiga.csv --abrir                   # todos os perfis
+uv run src/avaliacao/dashboard.py telemetria_fadiga.csv --usuario gustavo --abrir # um perfil
 ```
+
+Relatório de vários dias de um perfil (datas inclusivas, formato AAAA-MM-DD;
+`--de` e `--ate` também funcionam sozinhos):
+
+```bash
+uv run src/avaliacao/dashboard.py telemetria_fadiga.csv --usuario arthur --de 2026-11-01 --ate 2026-11-30 --abrir
+```
+
+O painel abre com a seção **Evolução por dia**, uma tabela com uma linha por dia
+(sessões, minutos, índice médio e pico, % do tempo em nível Alto ou acima,
+PERCLOS, piscadas, micro-sonos e bocejos) e, abaixo, o detalhe de cada sessão,
+com os gráficos, escolhida no seletor do topo. `--abrir` abre o navegador ao terminar.
 
 ## Teclas (janela de vídeo)
 

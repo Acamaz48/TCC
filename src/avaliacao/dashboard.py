@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Arthur Camaz Pinto — TCC, Engenharia de Computação (IBMEC).
-r"""dashboard.py — Painel interativo (estilo BI) de uma ou mais sessões de telemetria.
+"""dashboard.py — Painel interativo (estilo BI) de uma ou mais sessões de telemetria.
 
 Contribuição original deste TCC. Complementa o relatorio.py: enquanto aquele gera
 PNGs estáticos para colar na monografia, este gera uma PÁGINA HTML AUTOCONTIDA,
@@ -28,6 +28,7 @@ import argparse
 import contextlib
 import json
 import sys
+import webbrowser
 from pathlib import Path
 
 import pandas as pd
@@ -219,6 +220,65 @@ JS = (_FONTES / "painel.js").read_text(encoding="utf-8")
 HTML = (_FONTES / "modelo.html").read_text(encoding="utf-8")
 
 
+def _media(g: pd.DataFrame, coluna: str, casas: int = 1) -> float | None:
+    """Média de uma coluna, ou None se ela não existir ou estiver vazia.
+
+    Returns:
+        A média arredondada, ou None.
+    """
+    if not _tem(g, coluna):
+        return None
+    serie = g[coluna].dropna()
+    return round(float(serie.mean()), casas) if len(serie) else None
+
+
+def _resumo_dia(dia: str, g: pd.DataFrame, kpis: list[dict], alto: float) -> dict:
+    """Resumo de um dia: médias sobre as amostras, somas sobre as sessões.
+
+    Returns:
+        Dicionário com os indicadores do dia.
+    """
+    idx = g["indice_fadiga"].dropna() if _tem(g, "indice_fadiga") else pd.Series()
+    return {
+        "dia": dia,
+        "sessoes": len(kpis),
+        "minutos": round(sum(k["duracao_min"] for k in kpis), 1),
+        "amostras": len(g),
+        "indice_medio": round(float(idx.mean()), 1) if len(idx) else None,
+        "indice_max": round(float(idx.max()), 1) if len(idx) else None,
+        "pct_tempo_alto": round(float((idx >= alto).mean() * 100), 1)
+        if len(idx)
+        else None,
+        "perclos_p80_medio": _media(g, "perclos_p80"),
+        "piscadas_media": _media(g, "piscadas_por_min"),
+        # Contadores são por sessão (o bocejo é cumulativo dentro dela).
+        "microsono_episodios": sum(k["microsono_episodios"] for k in kpis),
+        "bocejos": sum(k["bocejos"] for k in kpis),
+    }
+
+
+def montar_dias(df: pd.DataFrame, sessoes: list[dict], cfg: dict) -> list[dict]:
+    """Agrupa a telemetria por dia, para acompanhar a evolução entre dias.
+
+    Returns:
+        Um resumo por dia, em ordem cronológica (vazio sem timestamps).
+    """
+    if "timestamp" not in df.columns:
+        return []
+    d = df.dropna(subset=["timestamp"])
+    if d.empty:
+        return []
+    alto = float(cfg.get("indice", {}).get("niveis", {}).get("alto", 50.0))
+    kpis_por_sessao = {s["id"]: s["kpis"] for s in sessoes}
+    dias = d["timestamp"].dt.strftime("%Y-%m-%d")
+    resumos = []
+    for dia, g in d.groupby(dias, sort=True):
+        ids = dict.fromkeys(g["sessao_id"])
+        kpis = [kpis_por_sessao[i] for i in ids if i in kpis_por_sessao]
+        resumos.append(_resumo_dia(str(dia), g, kpis, alto))
+    return resumos
+
+
 def gerar(df: pd.DataFrame, cfg: dict, titulo: str, fonte: str) -> str:
     """Monta a página HTML autocontida com CSS, JS e dados embutidos.
 
@@ -228,6 +288,7 @@ def gerar(df: pd.DataFrame, cfg: dict, titulo: str, fonte: str) -> str:
     sessoes = [montar_sessao(df, sid, cfg) for sid in dict.fromkeys(df["sessao_id"])]
     carga = {
         "sessoes": sessoes,
+        "dias": montar_dias(df, sessoes, cfg),
         "limiares": {
             k: v
             for k, v in cfg.get("limiares", {}).items()
@@ -251,6 +312,54 @@ def gerar(df: pd.DataFrame, cfg: dict, titulo: str, fonte: str) -> str:
 
 
 PAINEL_PADRAO = RAIZ / "docs" / "resultados" / "painel.html"
+FORMATO_DATA = "%Y-%m-%d"
+
+
+def filtrar(
+    df: pd.DataFrame, *, usuario: str | None = None, sessao_id: str | None = None
+) -> pd.DataFrame:
+    """Mantém só as amostras de um usuário e/ou de uma sessão.
+
+    Returns:
+        O DataFrame filtrado.
+    """
+    if usuario is not None and "usuario" in df.columns:
+        df = df[df["usuario"].astype(str) == usuario]
+    if sessao_id is not None:
+        df = df[df["sessao_id"] == str(sessao_id)]
+    return df
+
+
+def filtrar_periodo(
+    df: pd.DataFrame, de: str | None = None, ate: str | None = None
+) -> pd.DataFrame:
+    """Mantém as amostras entre as datas `de` e `ate` (AAAA-MM-DD, inclusivas).
+
+    Returns:
+        O DataFrame filtrado.
+
+    Raises:
+        SystemExit: se uma das datas não estiver no formato AAAA-MM-DD.
+    """
+    if (de is None and ate is None) or "timestamp" not in df.columns:
+        return df
+    # Formato estrito: o pandas aceitaria "01-02-2026" adivinhando dia e mês.
+    try:
+        inicio = pd.to_datetime(de, format=FORMATO_DATA) if de else None
+        fim = (
+            pd.to_datetime(ate, format=FORMATO_DATA) + pd.Timedelta(days=1)
+            if ate
+            else None
+        )
+    except ValueError as e:
+        msg = "Data inválida. Use o formato AAAA-MM-DD, ex.: 2026-11-23."
+        raise SystemExit(msg) from e
+    mascara = df["timestamp"].notna()
+    if inicio is not None:
+        mascara &= df["timestamp"] >= inicio
+    if fim is not None:
+        mascara &= df["timestamp"] < fim
+    return df[mascara]
 
 
 def contar_amostras(caminho_csv: Path, sessao_id: str) -> int:
@@ -274,21 +383,21 @@ def gerar_painel(
     *,
     usuario: str | None = None,
     sessao_id: str | None = None,
+    de: str | None = None,
+    ate: str | None = None,
 ) -> int:
     """Gera o painel HTML a partir do CSV, opcionalmente filtrado.
 
     Usado pelo main.py ao fim da sessão: com `usuario`, o painel mostra só as
     sessões dessa pessoa (minimização — LGPD); com `sessao_id`, só aquela
-    sessão (caso do modo anônimo).
+    sessão (caso do modo anônimo). `de` e `ate` (AAAA-MM-DD, inclusivos)
+    limitam o período.
 
     Returns:
         Número de amostras no painel (0 = nada a mostrar; nada é gravado).
     """
-    df = carregar(caminho_csv)
-    if usuario is not None and "usuario" in df.columns:
-        df = df[df["usuario"].astype(str) == usuario]
-    if sessao_id is not None:
-        df = df[df["sessao_id"] == str(sessao_id)]
+    df = filtrar(carregar(caminho_csv), usuario=usuario, sessao_id=sessao_id)
+    df = filtrar_periodo(df, de, ate)
     if df.empty:
         return 0
     saida.parent.mkdir(parents=True, exist_ok=True)
@@ -318,6 +427,16 @@ def main() -> int:
     )
     ap.add_argument("--config", default=str(RAIZ / "config.json"))
     ap.add_argument("--titulo", default="Telemetria de Fadiga")
+    ap.add_argument(
+        "--usuario",
+        default=None,
+        help="mostra só as sessões deste apelido (padrão: todos os perfis)",
+    )
+    ap.add_argument("--de", default=None, help="primeiro dia do período (AAAA-MM-DD)")
+    ap.add_argument("--ate", default=None, help="último dia do período (AAAA-MM-DD)")
+    ap.add_argument(
+        "--abrir", action="store_true", help="abre o painel no navegador ao terminar"
+    )
     a = ap.parse_args()
 
     caminho = Path(a.csv)
@@ -326,15 +445,29 @@ def main() -> int:
         raise SystemExit(msg)
 
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
-    df = carregar(caminho)
+    usuario = a.usuario.strip().lower() if a.usuario else None
+    df = filtrar_periodo(filtrar(carregar(caminho), usuario=usuario), a.de, a.ate)
+    if df.empty:
+        quem = f"do perfil '{usuario}' " if usuario else ""
+        periodo = (
+            f"entre {a.de or 'o início'} e {a.ate or 'o fim'} "
+            if (a.de or a.ate)
+            else ""
+        )
+        print(f"\n  Nenhuma amostra {quem}{periodo}em {caminho.name}.")
+        return 1
     saida = Path(a.saida) if a.saida else PAINEL_PADRAO
-    gerar_painel(caminho, cfg, saida, a.titulo)
+    titulo = f"{a.titulo} — {usuario}" if usuario else a.titulo
+    gerar_painel(caminho, cfg, saida, titulo, usuario=usuario, de=a.de, ate=a.ate)
 
     n_ses = df["sessao_id"].nunique()
+    n_dias = df["timestamp"].dt.date.nunique() if "timestamp" in df.columns else 0
     print(f"\n  gerado: {saida}")
-    print(f"  {len(df)} amostras em {n_ses} sessão(ões)")
+    print(f"  {len(df)} amostras em {n_ses} sessão(ões), {n_dias} dia(s)")
     print(f"  tamanho: {saida.stat().st_size / 1024:.0f} KB (autocontido)")
     print("\n  Abra com duplo clique — não precisa de servidor nem de internet.")
+    if a.abrir:
+        webbrowser.open(saida.resolve().as_uri())
     return 0
 
 

@@ -29,8 +29,10 @@ function grafico(alvo, cfg){
   if(hi===lo){ hi=lo+1; lo=lo-1; }
   const pad=(hi-lo)*0.12; lo-=pad; hi+=pad;
   if(cfg.min!==undefined) lo=cfg.min;
+  if(cfg.max!==undefined) hi=cfg.max;  /* escala fixa (ex.: indice 0-100) */
 
-  const px = i => ml + (n<2?0:(i/(n-1))*(W-ml-mr));
+  /* um ponto so (ex.: primeiro dia) fica centralizado, nao colado no eixo */
+  const px = i => ml + (n<2 ? (W-ml-mr)/2 : (i/(n-1))*(W-ml-mr));
   const py = v => mt + (1-(v-lo)/(hi-lo))*(H-mt-mb);
 
   let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${cfg.titulo}">`;
@@ -55,7 +57,7 @@ function grafico(alvo, cfg){
          fill="${cor('--tinta-3')}" font-family="IBM Plex Mono,monospace">${fmt(v, cfg.casas??0)}</text>`;
   }
   /* eixo x: inicio, meio, fim */
-  [0, Math.floor((n-1)/2), n-1].forEach(i=>{
+  [...new Set([0, Math.floor((n-1)/2), n-1])].forEach(i=>{
     if(i<0||i>=n) return;
     s+=`<text x="${px(i)}" y="${H-8}" text-anchor="middle" font-size="10.5"
          fill="${cor('--tinta-3')}" font-family="IBM Plex Mono,monospace">${fmt(x[i],1)}</text>`;
@@ -260,6 +262,28 @@ function render(sid){
   el("tabela").innerHTML =
     `<thead><tr>${cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${linhas}</tbody>`;
 }
+
+/* ---------- evolucao por dia (varios dias do mesmo perfil) ---------- */
+function renderDias(){
+  const dias = D.dias || [];
+  if(!dias.length) return;
+  el("secao-dias").hidden = false;
+  const rot = dias.map(d => d.dia.slice(8,10)+"/"+d.dia.slice(5,7));
+  const cols = ["Dia","Sessões","Minutos","Índice médio","Pico","% Alto+",
+                "PERCLOS P80","Piscadas/min","Micro-sonos","Bocejos"];
+  const linhas = dias.map((d,i)=>{
+    const sev = severidade(d.indice_medio);
+    return `<tr><td>${rot[i]}/${d.dia.slice(0,4)}</td><td>${d.sessoes}</td>
+      <td>${fmt(d.minutos,1)}</td>
+      <td>${fmt(d.indice_medio)}${sev?` (${NOME_NIVEL[sev]})`:""}</td>
+      <td>${fmt(d.indice_max)}</td><td>${fmt(d.pct_tempo_alto)}%</td>
+      <td>${fmt(d.perclos_p80_medio)}%</td><td>${fmt(d.piscadas_media)}</td>
+      <td>${d.microsono_episodios}</td><td>${d.bocejos}</td></tr>`;
+  }).join("");
+  el("tabela-dias").innerHTML =
+    `<thead><tr>${cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${linhas}</tbody>`;
+}
+renderDias();
 
 const sel = el("sessao");
 sel.innerHTML = D.sessoes.map(s=>{

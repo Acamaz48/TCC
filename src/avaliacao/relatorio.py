@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Arthur Camaz Pinto — TCC, Engenharia de Computação (IBMEC).
-r"""relatorio.py — Relatório visual de uma sessão de telemetria (Etapa A).
+"""relatorio.py — Relatório visual de uma sessão de telemetria (Etapa A).
 
 Contribuição original deste TCC. Lê um CSV gerado por src/armazenamento.py e
 produz as figuras e a tabela-resumo do capítulo de resultados da monografia:
