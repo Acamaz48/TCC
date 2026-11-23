@@ -1,5 +1,5 @@
-"""
-postura.py — Inclinação cervical (pitch/roll/yaw) via geometria (solvePnP).
+# Copyright (c) 2026 Arthur Camaz Pinto — TCC, Engenharia de Computação (IBMEC).
+"""postura.py — Inclinação cervical (pitch/roll/yaw) via geometria (solvePnP).
 
 Contribuição original do TCC. Fase 1: geometria clássica (este arquivo).
 Fase 2 (cronograma M4–M6): substituir/complementar por CNN TensorFlow que
@@ -7,29 +7,51 @@ classifica a orientação dos vetores 3D — ver TODO no fim do arquivo.
 """
 
 from __future__ import annotations
+
 import time
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
 
+from dto import PosturaDTO
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+Angulos = tuple[float, float, float]  # (pitch, yaw, roll) em graus
+
 # Modelo 3D genérico da face (mm) — pontos estáveis, convenção clássica.
-_MODELO_3D = np.array([
-    (0.0,    0.0,    0.0),     # ponta do nariz      (landmark 1)
-    (0.0,  -63.6,  -12.5),     # queixo              (landmark 152)
-    (-43.3,  32.7, -26.0),     # canto olho esq.     (landmark 263)
-    (43.3,   32.7, -26.0),     # canto olho dir.     (landmark 33)
-    (-28.9, -28.9, -24.1),     # canto boca esq.     (landmark 291)
-    (28.9,  -28.9, -24.1),     # canto boca dir.     (landmark 61)
-], dtype=np.float64)
+_MODELO_3D = np.array(
+    [
+        (0.0, 0.0, 0.0),  # ponta do nariz      (landmark 1)
+        (0.0, -63.6, -12.5),  # queixo              (landmark 152)
+        (-43.3, 32.7, -26.0),  # canto olho esq.     (landmark 263)
+        (43.3, 32.7, -26.0),  # canto olho dir.     (landmark 33)
+        (-28.9, -28.9, -24.1),  # canto boca esq.     (landmark 291)
+        (28.9, -28.9, -24.1),  # canto boca dir.     (landmark 61)
+    ],
+    dtype=np.float64,
+)
 
 _IDX = [1, 152, 263, 33, 291, 61]
 
+# Abaixo disto a matriz de rotação está em gimbal lock (yaw indeterminado).
+_EPS_GIMBAL = 1e-6
+# Mínimo de amostras para a mediana da postura neutra ser confiável.
+AMOSTRAS_NEUTRO_MIN = 5
 
-def estimar_angulos(landmarks, largura: int, altura: int):
-    """Retorna (pitch, yaw, roll) em graus, ou None se solvePnP falhar.
+
+def estimar_angulos(
+    landmarks: Sequence[Any], largura: int, altura: int
+) -> Angulos | None:
+    """Estima a orientação da cabeça via solvePnP.
 
     pitch > 0: cabeça caindo para frente (frontal) — indicador de sonolência.
     roll: inclinação lateral.
+
+    Returns:
+        (pitch, yaw, roll) em graus, ou None se o solvePnP falhar.
     """
     pts_2d = np.array(
         [(landmarks[i].x * largura, landmarks[i].y * altura) for i in _IDX],
@@ -50,7 +72,7 @@ def estimar_angulos(landmarks, largura: int, altura: int):
 
     rmat, _ = cv2.Rodrigues(rvec)
     sy = np.sqrt(rmat[0, 0] ** 2 + rmat[1, 0] ** 2)
-    if sy > 1e-6:
+    if sy > _EPS_GIMBAL:
         pitch = np.degrees(np.arctan2(-rmat[2, 0], sy))
         yaw = np.degrees(np.arctan2(rmat[1, 0], rmat[0, 0]))
         roll = np.degrees(np.arctan2(rmat[2, 1], rmat[2, 2]))
@@ -74,7 +96,7 @@ class MonitorPostura:
     derivado do FPS do vídeo em vez do relógio de parede.
     """
 
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict) -> None:
         lim = cfg["limiares"]
         self.max_frontal = float(lim["inclinacao_frontal_graus"])
         self.max_lateral = float(lim["inclinacao_lateral_graus"])
@@ -84,20 +106,24 @@ class MonitorPostura:
         self.roll_neutro = 0.0
         self._amostras_neutro: list[tuple[float, float]] = []
 
-    def definir_neutro(self, pitch: float, roll: float):
+    def definir_neutro(self, pitch: float, roll: float) -> None:
         """Fixa a postura neutra — vinda da calibração ou de um perfil salvo."""
         self.pitch_neutro = float(pitch)
         self.roll_neutro = float(roll)
 
-    def coletar_neutro(self, angulos):
+    def coletar_neutro(self, angulos: Angulos | None) -> None:
         """Acumula amostras durante a calibração para derivar a postura neutra."""
         if angulos is not None:
             pitch, _yaw, roll = angulos
             self._amostras_neutro.append((pitch, roll))
 
     def consolidar_neutro(self) -> tuple[float, float] | None:
-        """Fecha a calibração de postura pela mediana das amostras coletadas."""
-        if len(self._amostras_neutro) < 5:
+        """Fecha a calibração de postura pela mediana das amostras coletadas.
+
+        Returns:
+            (pitch, roll) neutros, ou None se houver amostras insuficientes.
+        """
+        if len(self._amostras_neutro) < AMOSTRAS_NEUTRO_MIN:
             return None
         pitches = sorted(a for a, _ in self._amostras_neutro)
         rolls = sorted(b for _, b in self._amostras_neutro)
@@ -106,12 +132,18 @@ class MonitorPostura:
         self._amostras_neutro.clear()
         return self.pitch_neutro, self.roll_neutro
 
-    def atualizar(self, angulos, agora: float | None = None) -> dict:
+    def atualizar(
+        self, angulos: Angulos | None, agora: float | None = None
+    ) -> PosturaDTO:
+        """Avalia a postura do frame relativa à postura neutra.
+
+        Returns:
+            Ângulos relativos, se a postura está ruim, há quanto tempo e se
+            o alerta deve disparar.
+        """
         if angulos is None:
             self._inicio_ruim = None
-            return {"pitch": None, "roll": None, "yaw": None,
-                    "postura_ruim": False, "alerta_postura": False,
-                    "segundos_ruim": 0.0}
+            return PosturaDTO.sem_rosto()
 
         agora = time.monotonic() if agora is None else agora
         pitch_abs, yaw, roll_abs = angulos
@@ -129,14 +161,14 @@ class MonitorPostura:
             segundos_ruim = 0.0
             alerta = False
 
-        return {
-            "pitch": round(pitch, 1),
-            "roll": round(roll, 1),
-            "yaw": round(yaw, 1),
-            "postura_ruim": ruim,
-            "alerta_postura": alerta,
-            "segundos_ruim": round(segundos_ruim, 1),
-        }
+        return PosturaDTO(
+            pitch=round(pitch, 1),
+            roll=round(roll, 1),
+            yaw=round(yaw, 1),
+            postura_ruim=ruim,
+            alerta_postura=alerta,
+            segundos_ruim=round(segundos_ruim, 1),
+        )
 
 
 # ---------------------------------------------------------------------------

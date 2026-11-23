@@ -1,7 +1,8 @@
-"""
-metricas.py — Métricas de fadiga a partir dos landmarks faciais.
+# Copyright (c) 2026 Arthur Camaz Pinto — TCC, Engenharia de Computação (IBMEC).
+"""metricas.py — Métricas de fadiga a partir dos landmarks faciais.
 
-EAR / calibração / PERCLOS: adaptados de beatrizfugiki/monitoramento-emocional-teletrabalho.
+EAR / calibração / PERCLOS: adaptados de
+beatrizfugiki/monitoramento-emocional-teletrabalho.
 MAR (bocejo), PERCLOS P80, suavização e histerese: contribuição original deste TCC.
 
 Fórmula do pré-TCC:
@@ -36,13 +37,23 @@ DECISÕES DESTA VERSÃO
 """
 
 from __future__ import annotations
+
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from operator import itemgetter
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from deteccao_face import landmark_px
+from dto import MetricasFadigaDTO
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+# Amostra do histórico do PERCLOS: (t, abertura_relativa, fechado_por_limiar).
+Amostra = tuple[float, float, bool]
 
 # Índices do MediaPipe Face Mesh (topologia canônica de 468/478 pontos)
 # Ordem: [p1, p2, p3, p4, p5, p6] — cantos e pálpebras, como na fórmula.
@@ -51,15 +62,30 @@ OLHO_DIR = [33, 160, 158, 133, 153, 144]
 
 # Boca: cantos (p1, p4) e lábios (verticais) para o MAR.
 BOCA = {
-    "esq": 61, "dir": 291,          # horizontais
-    "cima_a": 81, "baixo_a": 178,   # par vertical 1
-    "cima_b": 13, "baixo_b": 14,    # par vertical 2
-    "cima_c": 311, "baixo_c": 402,  # par vertical 3
+    "esq": 61,
+    "dir": 291,  # horizontais
+    "cima_a": 81,
+    "baixo_a": 178,  # par vertical 1
+    "cima_b": 13,
+    "baixo_b": 14,  # par vertical 2
+    "cima_c": 311,
+    "baixo_c": 402,  # par vertical 3
 }
+
+# Mínimo de piscadas observadas para a mediana de duração ser informativa.
+PISCADAS_MIN_MEDIANA = 5
+# Mínimo de amostras para haver ao menos um intervalo entre elas.
+AMOSTRAS_MIN_INTERVALO = 2
+# Janela da taxa de piscadas: a métrica é "por minuto".
+JANELA_PISCADAS_S = 60.0
 
 
 def _razao_aspecto(pts: list[np.ndarray]) -> float:
-    """EAR clássico sobre 6 pontos [p1..p6]."""
+    """EAR clássico sobre 6 pontos [p1..p6].
+
+    Returns:
+        A razão de aspecto (0.0 se a distância horizontal for nula).
+    """
     p1, p2, p3, p4, p5, p6 = pts
     vertical = np.linalg.norm(p2 - p6) + np.linalg.norm(p3 - p5)
     horizontal = 2.0 * np.linalg.norm(p1 - p4)
@@ -68,16 +94,28 @@ def _razao_aspecto(pts: list[np.ndarray]) -> float:
     return float(vertical / horizontal)
 
 
-def calcular_ear(landmarks, largura: int, altura: int) -> float:
-    """Média do EAR dos dois olhos."""
-    ear_e = _razao_aspecto([landmark_px(landmarks, i, largura, altura) for i in OLHO_ESQ])
-    ear_d = _razao_aspecto([landmark_px(landmarks, i, largura, altura) for i in OLHO_DIR])
+def calcular_ear(landmarks: Sequence[Any], largura: int, altura: int) -> float:
+    """Calcula o EAR médio dos dois olhos.
+
+    Returns:
+        Média do EAR do olho esquerdo e do direito.
+    """
+    ear_e = _razao_aspecto([
+        landmark_px(landmarks, i, largura, altura) for i in OLHO_ESQ
+    ])
+    ear_d = _razao_aspecto([
+        landmark_px(landmarks, i, largura, altura) for i in OLHO_DIR
+    ])
     return (ear_e + ear_d) / 2.0
 
 
-def calcular_mar(landmarks, largura: int, altura: int) -> float:
-    """Mouth Aspect Ratio — análogo ao EAR para detectar bocejo."""
-    g = lambda k: landmark_px(landmarks, BOCA[k], largura, altura)  # noqa: E731
+def calcular_mar(landmarks: Sequence[Any], largura: int, altura: int) -> float:
+    """Mouth Aspect Ratio — análogo ao EAR para detectar bocejo.
+
+    Returns:
+        O MAR (0.0 se a largura da boca for nula).
+    """
+    g = lambda k: landmark_px(landmarks, BOCA[k], largura, altura)  # noqa: E731 — atalho local legível
     vertical = (
         np.linalg.norm(g("cima_a") - g("baixo_a"))
         + np.linalg.norm(g("cima_b") - g("baixo_b"))
@@ -99,6 +137,7 @@ class CalibradorEAR:
     Usa-se a mediana, e não a média, porque durante a coleta o usuário pisca
     algumas vezes: a mediana ignora esses valores extremos.
     """
+
     duracao_s: float
     amostras_min: int
     fator: float
@@ -122,7 +161,11 @@ class CalibradorEAR:
         return min(1.0, (time.monotonic() - self._inicio) / self.duracao_s)
 
     def alimentar(self, ear: float, agora: float | None = None) -> bool:
-        """Retorna True quando a calibração termina."""
+        """Acumula uma amostra de EAR e fecha a calibração ao fim da janela.
+
+        Returns:
+            True quando a calibração termina.
+        """
         agora = time.monotonic() if agora is None else agora
         if self.limiar is not None:
             return True
@@ -136,7 +179,7 @@ class CalibradorEAR:
                 self._amostras.clear()
         return self.limiar is not None
 
-    def definir(self, base: float, limiar: float):
+    def definir(self, base: float, limiar: float) -> None:
         """Injeta valores prontos — usado ao carregar um perfil salvo em disco."""
         self.base = float(base)
         self.limiar = float(limiar)
@@ -149,10 +192,10 @@ class MonitorFadiga:
     chamador (`agora`), o que permite reprocessar vídeo em velocidade máxima.
     """
 
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict) -> None:
         lim = cfg["limiares"]
-        self.ear_limiar = float(lim["ear_default"])   # substituído pós-calibração
-        self.ear_base: float | None = None            # mediana da calibração
+        self.ear_limiar = float(lim["ear_default"])  # substituído pós-calibração
+        self.ear_base: float | None = None  # mediana da calibração
         self.histerese = float(lim.get("ear_histerese_fator", 1.08))
         self.alfa = float(lim.get("ear_ema_alfa", 0.4))
 
@@ -166,21 +209,21 @@ class MonitorFadiga:
         self.janela_microsono = float(idc.get("microsono_janela_segundos", 300.0))
 
         self._ear_suave: float | None = None
-        self._fechado = False                 # estado com histerese
+        self._fechado = False  # estado com histerese
         self._fechado_desde: float | None = None
         self._boca_aberta_desde: float | None = None
         self._em_bocejo = False
 
-        self._piscadas: deque[float] = deque()             # timestamps
+        self._piscadas: deque[float] = deque()  # timestamps
         self._duracoes_piscada: deque[float] = deque(maxlen=200)
         self._episodios_microsono: deque[float] = deque()  # timestamps
         # (t, abertura_relativa, fechado_por_limiar) — janela do PERCLOS
-        self._historico: deque[tuple[float, float, bool]] = deque()
+        self._historico: deque[Amostra] = deque()
         self.total_bocejos = 0
         self._microsono_contado = False
 
     # ------------------------------------------------------------------
-    def definir_base(self, base: float, limiar: float):
+    def definir_base(self, base: float, limiar: float) -> None:
         """Fixa a referência de abertura e o limiar de evento pós-calibração."""
         self.ear_base = float(base)
         self.ear_limiar = float(limiar)
@@ -193,24 +236,27 @@ class MonitorFadiga:
         então comparar a duração atual com a típica DA PRÓPRIA PESSOA é mais
         sensível do que compará-la com um valor de tabela.
         """
-        if len(self._duracoes_piscada) < 5:
+        if len(self._duracoes_piscada) < PISCADAS_MIN_MEDIANA:
             return None
         return float(np.median(self._duracoes_piscada))
 
     # ------------------------------------------------------------------
-    def _fracao_tempo(self, agora: float, condicao) -> float:
+    def _fracao_tempo(self, condicao: Callable[[Amostra], bool]) -> float:
         """Fração do tempo da janela em que `condicao(amostra)` é verdadeira.
 
         Pondera pelo intervalo REAL entre amostras consecutivas em vez de contar
         frames. Com FPS instável — o caso do Raspberry Pi — a contagem de frames
         superestimaria os trechos processados mais rápido.
+
+        Returns:
+            Percentual (0–100) do tempo da janela em que a condição vale.
         """
         h = self._historico
-        if len(h) < 2:
+        if len(h) < AMOSTRAS_MIN_INTERVALO:
             return 0.0
         total = 0.0
         marcado = 0.0
-        for anterior, atual in zip(h, list(h)[1:]):
+        for anterior, atual in zip(h, list(h)[1:], strict=False):
             dt = atual[0] - anterior[0]
             if dt <= 0:
                 continue
@@ -219,19 +265,28 @@ class MonitorFadiga:
                 marcado += dt
         return 100.0 * marcado / total if total > 0 else 0.0
 
-    def atualizar(self, ear: float, mar: float, agora: float | None = None) -> dict:
-        agora = time.monotonic() if agora is None else agora
+    def _suavizar(self, ear: float) -> float:
+        """Aplica a EMA ao EAR — derruba o ruído frame a frame antes de decidir.
 
-        # ---- suavização: derruba o ruído frame a frame antes de decidir ----
+        Returns:
+            O EAR suavizado.
+        """
         if self._ear_suave is None:
             self._ear_suave = ear
         else:
             self._ear_suave = self.alfa * ear + (1.0 - self.alfa) * self._ear_suave
-        ear_s = self._ear_suave
+        return self._ear_suave
 
-        # ---- histerese: fecha no limiar, só reabre acima do limiar × fator ----
-        # A banda morta impede que um EAR tremendo em cima do limiar gere uma
-        # cascata de falsas piscadas.
+    def _atualizar_olho(self, ear_s: float, agora: float) -> tuple[bool, bool]:
+        """Aplica a histerese e registra piscadas e episódios de micro-sono.
+
+        Fecha no limiar e só reabre acima do limiar × fator: a banda morta
+        impede que um EAR tremendo em cima do limiar gere uma cascata de falsas
+        piscadas.
+
+        Returns:
+            (fechado, microsono) do frame atual.
+        """
         if self._fechado:
             fechado = ear_s <= self.ear_limiar * self.histerese
         else:
@@ -239,7 +294,7 @@ class MonitorFadiga:
 
         microsono = False
         if fechado:
-            if not self._fechado:                    # borda de fechamento
+            if not self._fechado:  # borda de fechamento
                 self._fechado_desde = agora
                 self._microsono_contado = False
             duracao = agora - (self._fechado_desde or agora)
@@ -249,12 +304,52 @@ class MonitorFadiga:
                 self._microsono_contado = True
         else:
             if self._fechado and self._fechado_desde is not None:
-                duracao = agora - self._fechado_desde   # borda de abertura
+                duracao = agora - self._fechado_desde  # borda de abertura
                 if 0.0 < duracao < self.microsono_s:
                     self._piscadas.append(agora)
                     self._duracoes_piscada.append(duracao)
             self._fechado_desde = None
         self._fechado = fechado
+        return fechado, microsono
+
+    def _podar_janelas(self, agora: float) -> None:
+        """Descarta das janelas deslizantes as amostras que já expiraram."""
+        corte = agora - self.perclos_janela
+        while self._historico and self._historico[0][0] < corte:
+            self._historico.popleft()
+        while self._piscadas and self._piscadas[0] < agora - JANELA_PISCADAS_S:
+            self._piscadas.popleft()
+        while (
+            self._episodios_microsono
+            and self._episodios_microsono[0] < agora - self.janela_microsono
+        ):
+            self._episodios_microsono.popleft()
+
+    def _atualizar_bocejo(self, mar: float, agora: float) -> None:
+        """Conta um bocejo quando a boca fica aberta além da duração mínima."""
+        if mar > self.mar_limiar:
+            if self._boca_aberta_desde is None:
+                self._boca_aberta_desde = agora
+            if (
+                agora - self._boca_aberta_desde
+            ) >= self.bocejo_s and not self._em_bocejo:
+                self.total_bocejos += 1
+                self._em_bocejo = True
+        else:
+            self._boca_aberta_desde = None
+            self._em_bocejo = False
+
+    def atualizar(
+        self, ear: float, mar: float, agora: float | None = None
+    ) -> MetricasFadigaDTO:
+        """Processa um frame: piscadas, micro-sono, PERCLOS e bocejo.
+
+        Returns:
+            As métricas do frame e das janelas deslizantes.
+        """
+        agora = time.monotonic() if agora is None else agora
+        ear_s = self._suavizar(ear)
+        fechado, microsono = self._atualizar_olho(ear_s, agora)
 
         # ---- abertura relativa e janelas ----
         # abertura = quanto do olho aberto de referência ainda está visível.
@@ -264,44 +359,27 @@ class MonitorFadiga:
             abertura = 1.0
 
         self._historico.append((agora, abertura, fechado))
-        corte = agora - self.perclos_janela
-        while self._historico and self._historico[0][0] < corte:
-            self._historico.popleft()
-        while self._piscadas and self._piscadas[0] < agora - 60.0:
-            self._piscadas.popleft()
-        while (self._episodios_microsono
-               and self._episodios_microsono[0] < agora - self.janela_microsono):
-            self._episodios_microsono.popleft()
+        self._podar_janelas(agora)
 
-        perclos_p80 = self._fracao_tempo(agora, lambda a: a[1] < self.p80_abertura)
-        perclos_simples = self._fracao_tempo(agora, lambda a: a[2])
+        perclos_p80 = self._fracao_tempo(lambda a: a[1] < self.p80_abertura)
+        perclos_simples = self._fracao_tempo(itemgetter(2))
 
-        # ---- bocejo por duração ----
-        if mar > self.mar_limiar:
-            if self._boca_aberta_desde is None:
-                self._boca_aberta_desde = agora
-            if (agora - self._boca_aberta_desde) >= self.bocejo_s and not self._em_bocejo:
-                self.total_bocejos += 1
-                self._em_bocejo = True
-        else:
-            self._boca_aberta_desde = None
-            self._em_bocejo = False
+        self._atualizar_bocejo(mar, agora)
 
-        return {
-            "ear": round(ear, 4),
-            "ear_suave": round(ear_s, 4),
-            "abertura": round(abertura, 4),
-            "mar": round(mar, 4),
-            "olho_fechado": fechado,
-            "microsono": microsono,
-            "microsono_episodios": len(self._episodios_microsono),
-            "piscadas_por_min": len(self._piscadas),
-            "duracao_piscada_s": self.duracao_piscada_mediana,
-            "perclos_p80": round(perclos_p80, 2),
-            "perclos_simples": round(perclos_simples, 2),
-            # Compatibilidade: o campo antigo `perclos_pct` continua existindo e
-            # aponta para a versão simples, para não quebrar código e CSVs antigos.
-            "perclos_pct": round(perclos_simples, 2),
-            "bocejos_total": self.total_bocejos,
-            "bocejando": self._em_bocejo,
-        }
+        # O nome antigo `perclos_pct` continua disponível como propriedade do
+        # DTO e aponta para a versão simples (compatibilidade com CSVs antigos).
+        return MetricasFadigaDTO(
+            ear=round(ear, 4),
+            ear_suave=round(ear_s, 4),
+            abertura=round(abertura, 4),
+            mar=round(mar, 4),
+            olho_fechado=fechado,
+            microsono=microsono,
+            microsono_episodios=len(self._episodios_microsono),
+            piscadas_por_min=len(self._piscadas),
+            duracao_piscada_s=self.duracao_piscada_mediana,
+            perclos_p80=round(perclos_p80, 2),
+            perclos_simples=round(perclos_simples, 2),
+            bocejos_total=self.total_bocejos,
+            bocejando=self._em_bocejo,
+        )

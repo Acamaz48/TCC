@@ -1,0 +1,95 @@
+<title>{titulo}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>{css}</style>
+
+<div class="env">
+  <header class="topo">
+    <div>
+      <h1>{titulo}</h1>
+      <p>Sessões de monitoramento de fadiga por webcam. Índice composto, métricas
+         oculares, postura cervical, qualidade do sinal e desempenho — a partir da
+         telemetria numérica gravada pelo sistema. Nenhuma imagem foi registrada.</p>
+    </div>
+    <div class="controles">
+      <div>
+        <label for="sessao">Sessão</label>
+        <select id="sessao"></select>
+      </div>
+    </div>
+  </header>
+
+  <dl class="faixa" id="faixa"></dl>
+  <div class="kpis" id="kpis"></div>
+
+  <section class="carta larga">
+    <div class="cab"><h2>Índice de Fadiga ao longo da sessão</h2>
+      <p>Média ponderada de PERCLOS, micro-sono, postura, piscadas e bocejos. As
+         faixas de fundo marcam os níveis Baixo, Moderado, Alto e Crítico.</p></div>
+    <div class="tela" id="g-indice"></div>
+  </section>
+
+  <div class="grade">
+    <section class="carta">
+      <div class="cab"><h2>PERCLOS</h2>
+        <div class="legenda">
+          <span><i style="background:var(--s1)"></i>P80 (contínuo)</span>
+          <span><i style="background:var(--s2)"></i>Por limiar</span>
+        </div>
+        <p>O P80 mede o tempo com o olho 80% ou mais fechado; a versão por limiar
+           dispara já em fechamento parcial e serve de comparação.</p></div>
+      <div class="tela" id="g-perclos"></div>
+    </section>
+
+    <section class="carta">
+      <div class="cab"><h2>EAR</h2>
+        <p>Abertura ocular instantânea. Cada vale é uma piscada.</p></div>
+      <div class="tela" id="g-ear"></div>
+    </section>
+
+    <section class="carta">
+      <div class="cab"><h2>Piscadas por minuto</h2>
+        <p>Janela móvel de 60 segundos.</p></div>
+      <div class="tela" id="g-piscadas"></div>
+    </section>
+
+    <section class="carta">
+      <div class="cab"><h2>Postura cervical</h2>
+        <div class="legenda">
+          <span><i style="background:var(--s1)"></i>Pitch (frontal)</span>
+          <span><i style="background:var(--s2)"></i>Roll (lateral)</span>
+        </div>
+        <p>Ângulos relativos à postura neutra do usuário, em graus.</p></div>
+      <div class="tela" id="g-postura"></div>
+    </section>
+
+    <section class="carta">
+      <div class="cab"><h2>Qualidade do sinal</h2>
+        <p>Abaixo de 0,50 o frame é descartado e as métricas ficam congeladas.</p></div>
+      <div class="tela" id="g-qualidade"></div>
+    </section>
+
+    <section class="carta">
+      <div class="cab"><h2>Latência de processamento</h2>
+        <p>Distribuição do tempo por frame, contra o requisito de projeto.</p></div>
+      <div class="tela" id="g-latencia"></div>
+    </section>
+  </div>
+
+  <details>
+    <summary>Ver a tabela de dados desta sessão</summary>
+    <div class="rolagem" style="margin-top:10px; max-height:420px; overflow-y:auto">
+      <table id="tabela"></table>
+    </div>
+  </details>
+
+  <footer>
+    <span>Monitor de Fadiga — TCC de Engenharia de Computação, IBMEC. {fonte}</span>
+    <span>Privacidade por design: apenas índices numéricos são persistidos;
+          nenhum frame é gravado ou transmitido.</span>
+  </footer>
+</div>
+
+<script>const D = {dados};</script>
+<script>{js}</script>

@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# Hooks de pré-commit, executados pelo prek (`uv run prek install`).
+#
+# O ruff entra como hook LOCAL de propósito, em vez de via
+# astral-sh/ruff-pre-commit com um `rev:`. Motivo: o `rev` seria uma segunda
+# fonte de verdade para a versão do ruff, capaz de divergir do pin no
+# pyproject.toml/uv.lock — e aí o lint do commit passaria com uma versão e o
+# `uv run ruff check` da máquina reprovaria com outra. Com o hook local existe
+# um único ruff no projeto: o que está travado no uv.lock.
+# ---------------------------------------------------------------------------
+
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check (lint)
+        entry: uv run ruff check --fix --exit-non-zero-on-fix --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: false
+
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-toml          # pega pyproject.toml quebrado antes do commit
+      - id: check-yaml
+      - id: check-json
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+      # NOTA: `mixed-line-ending` foi deliberadamente OMITIDO. Este repositório
+      # roda com core.autocrlf=true: o git guarda LF nos objetos e entrega CRLF
+      # na árvore de trabalho do Windows. Um hook com --fix=lf reescreve os 27
+      # arquivos da árvore em toda execução, o git os converte de volta no
+      # checkout seguinte, e o resultado é uma fila permanente de arquivos
+      # "modificados" sem uma única linha de diferença. Quem controla fim de
+      # linha aqui é o git, não o hook.
+
+      # --- barreiras de dado pessoal (LGPD) ---------------------------------
+      # O .gitignore já cobre telemetria_*.csv, perfis/ e consentimento.flag,
+      # mas `git add -f` passa por cima dele. Estes hooks são a segunda linha:
+      # um CSV de telemetria é série temporal biométrica de pessoa
+      # identificada e não pode entrar no repositório por acidente.
+      - id: check-added-large-files
+        args: [--maxkb=512]
+      - id: detect-private-key
+      - id: forbid-submodules

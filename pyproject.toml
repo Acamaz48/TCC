@@ -1,0 +1,178 @@
+# ---------------------------------------------------------------------------
+# TCC — Sistema de Visão Computacional para Monitoramento de Fadiga
+# Arthur Camaz Pinto — Engenharia de Computação, IBMEC
+#
+#   uv sync                     # cria .venv e instala tudo a partir do uv.lock
+#   uv run src/main.py          # roda o monitor
+#   uv run ruff check .         # lint
+#   uv run prek run --all-files # todos os hooks
+#
+# As versões continuam FIXADAS (==) de propósito: um trabalho acadêmico precisa
+# ser reprodutível pela banca. O uv.lock trava também as transitivas, o que o
+# requirements.txt não fazia — este é o ganho real da migração.
+# ---------------------------------------------------------------------------
+
+[project]
+name = "tcc"
+version = "0.1.0"
+description = "Monitoramento de fadiga por visão computacional (EAR, PERCLOS, postura cervical)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+
+dependencies = [
+    # Face Mesh (478 landmarks), usado por src/deteccao_face.py.
+    # CRÍTICO: série 0.10.x. O MediaPipe 1.x REMOVEU a API legada
+    # `mp.solutions.face_mesh` (só sobrou a Tasks API) e o projeto quebra no
+    # import. 0.10.21 é a última da série com `solutions` disponível.
+    "mediapipe==0.10.21",
+
+    # Somente a variante `contrib` — é superset da básica e traz cv2.solvePnP
+    # (src/postura.py) e cv2.imshow (src/main.py). Instalar TAMBÉM
+    # `opencv-python` faz as duas sobrescreverem o módulo `cv2` e a
+    # desinstalação de uma corromper a outra.
+    "opencv-contrib-python==4.11.0.86",
+
+    # CRÍTICO: manter em 1.x. As wheels do MediaPipe 0.10.x são compiladas
+    # contra a ABI do NumPy 1.x; sob NumPy >= 2 o import aborta.
+    "numpy==1.26.4",
+
+    # Usado só por src/avaliacao/validacao.py (matriz de confusão e F1-score).
+    "pandas==2.2.3",
+
+    # Opcional — config.json -> "mqtt": {"habilitado": true}.
+    # src/alertas.py usa `mqtt.Client()` sem argumento, que na API 2.x ainda
+    # funciona emitindo apenas um DeprecationWarning.
+    "paho-mqtt==2.1.0",
+
+    # Opcional — config.json -> "banco": {"habilitado": true}.
+    # Senha SEMPRE via variável de ambiente TCC_DB_SENHA.
+    "mysql-connector-python==9.0.0",
+
+    # Análise offline (src/avaliacao/relatorio.py). Não é importado pelo
+    # src/main.py: fica fora do loop de captura, não pesa no orçamento de
+    # 50 ms/frame e não precisa ir para o Raspberry Pi.
+    "matplotlib==3.11.1",
+
+    # Janelas de apelido e Termo de Consentimento LGPD (src/janelas.py). Só é
+    # importado antes de a câmera abrir. Sem ele, nada é perguntado: o usuário
+    # entra como anônimo e o rosto fica borrado (nenhum consentimento gravado).
+    # Atenção no Linux: o opencv-contrib-python traz o próprio Qt e pode
+    # conflitar com este.
+    # PyQt5-Qt5 fixado em 5.15.2: as versões mais novas (5.15.1x) não publicam
+    # wheel para Windows. Sem wheel para ARM (Raspberry Pi) — lá o marcador
+    # pula a instalação (ver comportamento sem PyQt5 acima).
+    "PyQt5==5.15.11; sys_platform == 'win32' or (sys_platform == 'linux' and platform_machine == 'x86_64')",
+    "PyQt5-Qt5==5.15.2; sys_platform == 'win32' or (sys_platform == 'linux' and platform_machine == 'x86_64')",
+]
+
+# Fase M4–M6 (CNN de postura cervical, ver TODO em src/postura.py).
+# O TF 2.17 exige numpy<2.1, compatível com o 1.26.4 acima; versões mais novas
+# pedem numpy>=2 e aí o MediaPipe 0.10.x quebra. Se precisar de TF mais recente,
+# treine a CNN em ambiente SEPARADO e traga só o .tflite.
+# [project.optional-dependencies]
+# cnn = ["tensorflow==2.17.0"]
+
+[dependency-groups]
+dev = [
+    "ruff==0.15.4",
+    "prek==0.2.9",
+]
+
+[tool.uv]
+# Aplicação, não biblioteca: não há [build-system] e o próprio projeto não é
+# instalado no .venv. Os módulos são alcançados por src/ (ver sys.path em
+# src/main.py) ou por `uv run`.
+package = false
+
+
+# ---------------------------------------------------------------------------
+# Ruff — lint deliberadamente restritivo.
+#
+# A postura é `select = ["ALL"]` com uma lista de exceções curta e justificada,
+# em vez de um `select` seletivo que desliga categorias inteiras em silêncio.
+# Cada item do `ignore` abaixo tem um motivo técnico ligado a este projeto; se
+# um dia o motivo deixar de valer, a regra volta.
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["src"]
+extend-exclude = ["datasets", "docs/resultados"]
+
+# Liga as regras e os comportamentos ainda em preview. É o modo mais rigoroso
+# que o ruff oferece: regras que já funcionam mas não entraram no conjunto
+# estável. Em contrapartida, uma atualização do ruff pode trazer achados novos.
+preview = true
+
+[tool.ruff.lint]
+select = ["ALL"]
+
+ignore = [
+    # --- conflito com o formatter (recomendação oficial do ruff) ------------
+    "COM812",  # vírgula final ausente — o `ruff format` já decide isso
+    "ISC001",  # concatenação implícita de string em linha única
+
+    # --- código-fonte em português ------------------------------------------
+    # O texto do projeto usa tipografia correta: travessão (—), seta (→),
+    # sinal de multiplicação (×) em "1280×720" e meia-risca (–) em intervalos.
+    # As regras RUF001-003 existem para pegar homóglifos usados em ataques de
+    # confusão; aqui os caracteres são intencionais e trocá-los por ASCII
+    # pioraria a redação de um trabalho acadêmico.
+    "RUF001",  # caractere ambíguo em string
+    "RUF002",  # caractere ambíguo em docstring
+    "RUF003",  # caractere ambíguo em comentário
+
+    # --- print() é a saída correta aqui -------------------------------------
+    # O projeto é um conjunto de pontos de entrada de linha de comando: o TCLE
+    # em src/main.py precisa aparecer no terminal antes de a webcam abrir, os
+    # blocos `--autoteste` de src/indice.py e src/hud.py reportam resultado, e
+    # tudo em src/avaliacao/ é script de análise offline. O loop de captura,
+    # esse sim, usa logging.
+    "T201",
+
+    # --- docstrings ---------------------------------------------------------
+    "D107",  # __init__ sem docstring — a classe já documenta o contrato
+    "D401",  # primeira linha no imperativo: regra pensada para o inglês
+
+    # --- TODOs de fase futura -----------------------------------------------
+    # Os TODOs (CNN de postura cervical em src/postura.py) são marcos
+    # planejados e descritos no próprio comentário. Não há issue tracker num
+    # TCC para o TD003 apontar.
+    "TD003",   # TODO sem link para issue
+    "FIX002",  # linha contém TODO
+]
+
+[tool.ruff.lint.pydocstyle]
+# Fixar uma convenção faz o ruff desligar os pares de regras D mutuamente
+# exclusivos (D203/D211 e D212/D213) em vez de acusar os dois lados.
+convention = "google"
+
+[tool.ruff.lint.pylint]
+max-args = 8
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.ruff.lint.isort]
+# Os módulos de src/ são primeira parte, não biblioteca de terceiros: sem isso
+# o isort os agruparia junto de cv2/numpy e o I001 brigaria com a ordem real.
+known-first-party = ["alertas", "armazenamento", "avaliacao", "deteccao_face",
+                     "hud", "indice", "latencia", "metricas", "perfil",
+                     "postura", "qualidade", "som", "consentimento", "janelas", "parsers", "dto"]
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.flake8-quotes]
+docstring-quotes = "double"
+inline-quotes = "double"
+
+[tool.ruff.lint.flake8-annotations]
+# Exigir anotação inclusive em *args/**kwargs e em métodos especiais.
+mypy-init-return = false
+suppress-none-returning = false
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.flake8-builtins]
+builtins-allowed-modules = []

@@ -10,11 +10,11 @@
     "ear_ema_alfa": 0.4,
     "ear_histerese_fator": 1.08,
     "microsono_segundos": 0.5,
-    "mar_bocejo": 0.60,
+    "mar_bocejo": 0.6,
     "bocejo_segundos": 1.0,
     "perclos_alerta_pct": 15.0,
     "perclos_janela_segundos": 60,
-    "perclos_p80_abertura": 0.20,
+    "perclos_p80_abertura": 0.2,
     "piscadas_min_alerta": 25,
     "inclinacao_frontal_graus": 20.0,
     "inclinacao_lateral_graus": 15.0,
@@ -31,10 +31,10 @@
     "pesos": {
       "perclos": 0.35,
       "microsono": 0.25,
-      "postura": 0.20,
-      "piscadas": 0.10,
-      "bocejos": 0.10,
-      "desvio_piscada": 0.10
+      "postura": 0.2,
+      "piscadas": 0.1,
+      "bocejos": 0.1,
+      "desvio_piscada": 0.1
     },
     "niveis": {
       "moderado": 25.0,
@@ -50,9 +50,9 @@
     "minima": 0.5,
     "pesos": {
       "brilho": 0.25,
-      "estabilidade": 0.30,
+      "estabilidade": 0.3,
       "enquadramento": 0.25,
-      "continuidade": 0.20
+      "continuidade": 0.2
     },
     "jitter_max_rel": 0.02,
     "continuidade_frames": 30
@@ -70,13 +70,13 @@
     "qualidade_minima_janela": 0.5
   },
   "mqtt": {
-    "habilitado": false,
+    "habilitado": true,
     "broker": "localhost",
     "porta": 1883,
     "topico": "fadiga/alertas"
   },
   "banco": {
-    "habilitado": false,
+    "habilitado": true,
     "host": "127.0.0.1",
     "porta": 3306,
     "usuario": "root",
@@ -110,5 +110,11 @@
   "lgpd": {
     "exigir_consentimento": true,
     "gravar_frames": false
+  },
+  "alarme": {
+    "habilitado": true,
+    "nivel_minimo": "ALTO",
+    "cooldown_segundos": 60,
+    "repetir_em_critico": true
   }
 }
